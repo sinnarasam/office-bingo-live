@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: office-bingo-live
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
