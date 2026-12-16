@@ -94,6 +94,25 @@
       [0, 4, 7, 12].forEach((s, i) => tone(N(s + 12), t + i * 0.09, 0.2, { type: 'square', gain: 0.08 }));
       noise(t + 0.36, 0.25, { gain: 0.08 });
     },
+    // "Reach" (one tile from winning): rising tremolo sting.
+    reach() {
+      const t = ctx.currentTime;
+      for (let i = 0; i < 6; i++) tone(N(19 + (i % 2) * 3 + Math.floor(i / 2) * 2), t + i * 0.06, 0.09, { type: 'square', gain: 0.07 });
+      tone(N(31), t + 0.38, 0.45, { type: 'triangle', gain: 0.14 });
+    },
+    // Someone else is one tile from winning: low warning pulse.
+    danger() {
+      const t = ctx.currentTime;
+      [0, 0.22].forEach(d => tone(N(-5), t + d, 0.16, { type: 'sawtooth', gain: 0.07, slideTo: N(-7) }));
+    },
+    tick() { const t = ctx.currentTime; tone(N(26), t, 0.04, { type: 'square', gain: 0.06 }); },
+    tickHigh() { const t = ctx.currentTime; tone(N(31), t, 0.05, { type: 'square', gain: 0.09 }); },
+    timeout() {
+      const t = ctx.currentTime;
+      tone(N(12), t, 0.18, { type: 'sawtooth', gain: 0.08, slideTo: N(5) });
+      tone(N(7), t + 0.16, 0.28, { type: 'sawtooth', gain: 0.08, slideTo: N(0) });
+    },
+    pop() { const t = ctx.currentTime; tone(N(17), t, 0.07, { type: 'sine', gain: 0.18, slideTo: N(29) }); },
   };
 
   // Background music: a light office-lounge loop (C - Am - F - G), scheduled ahead of time.

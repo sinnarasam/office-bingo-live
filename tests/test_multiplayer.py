@@ -155,3 +155,52 @@ def test_name_and_invite_validation():
             receive_state(a)
             assert not send(a, "board:toggle", {"index": 0})["ok"]
             assert send(a, "room:leave")["ok"]
+
+
+def test_timer_reactions_and_screen():
+    import time as _time
+    from server import check_turn_clocks
+    rooms.clear()
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as a, client.websocket_connect("/ws") as b:
+            code = send(a, "room:create", {"name": "방장A"})["code"]
+            receive_state(a)
+            send(b, "room:join", {"name": "동료B", "code": code}); receive_state(a); receive_state(b)
+            # Settings: host only, allowed values only.
+            assert not send(b, "settings:update", {"turnSeconds": 15})["ok"]
+            assert not send(a, "settings:update", {"turnSeconds": 7})["ok"]
+            assert send(a, "settings:update", {"turnSeconds": 15})["ok"]
+            st = receive_state(a); receive_state(b)
+            assert st["turnSeconds"] == 15 and st["turnRemaining"] is None
+            # Projector screen joins as a watcher and gets state without a board of its own.
+            with client.websocket_connect("/ws") as screen:
+                assert not send(screen, "room:watch", {"code": "NOPE00"})["ok"]
+                assert send(screen, "room:watch", {"code": code})["ok"]
+                sc = receive_state(screen); receive_state(a); receive_state(b)
+                assert sc["self"] is None and len(sc["players"]) == 2
+                assert not send(screen, "board:toggle", {"index": 0})["ok"]  # screens cannot play
+                assert send(a, "game:start")["ok"]
+                st = receive_state(a); receive_state(b); sc = receive_state(screen)
+                assert sc["status"] == "playing" and 14 < st["turnRemaining"] <= 15
+                # Reactions reach everyone including the screen; spam is throttled.
+                a.send_json({"event": "reaction", "data": {"emoji": "👏"}, "requestId": 99})
+                got = [a.receive_json(), a.receive_json()]
+                assert {m["event"] for m in got} == {"ack", "room:reaction"}
+                assert b.receive_json()["data"]["emoji"] == "👏"
+                assert screen.receive_json()["data"]["name"] == "방장A"
+                assert not send(a, "reaction", {"emoji": "👏"})["ok"]
+                assert not send(b, "reaction", {"emoji": "💩"})["ok"]
+                # Time runs out -> a random remaining situation is picked for A, turn passes to B.
+                room = rooms[code]
+                room.turn_deadline = _time.monotonic() - 1
+                client.portal.call(check_turn_clocks)
+                st = receive_state(a); sb = receive_state(b); sc = receive_state(screen)
+                assert st["lastCall"]["auto"] is True and st["lastCall"]["name"] == "방장A"
+                assert st["calledCount"] == 1 and sb["turnId"] == sb["self"]["id"]
+                assert sc["picks"][st["lastCall"]["phrase"]]["name"] == "방장A"
+                # Timer off -> no deadline.
+                assert send(a, "settings:update", {"turnSeconds": 0})["ok"]
+                st = receive_state(a); receive_state(b); receive_state(screen)
+                assert st["turnRemaining"] is None
+            st = receive_state(a)  # screen left
+            assert st["watchers"] == 0

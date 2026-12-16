@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#171e3d" />
+  <title>오피스 빙고 클럽 · 진행자 화면</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📺</text></svg>" />
+  <link rel="stylesheet" href="/static/screen.css?v=6" />
+  <script src="/static/realtime.js?v=6" defer></script>
+  <script src="/static/fx.js?v=6" defer></script>
+  <script src="/static/screen.js?v=6" defer></script>
+</head>
+<body>
+  <div class="bg-glow a"></div><div class="bg-glow b"></div>
+  <header class="sc-top">
+    <div class="sc-brand"><span class="mark">✳</span> OFFICE <b>BINGO</b> <small>진행자 화면</small></div>
+    <div class="sc-join">
+      <span class="join-label">참가하기</span>
+      <span id="joinHost" class="join-host">office-bingo-live.onrender.com</span>
+      <span class="join-code-label">코드</span>
+      <strong id="joinCode" class="join-code">------</strong>
+    </div>
+    <div class="sc-ctrl">
+      <button id="sfxBtn" type="button" title="효과음 켜기/끄기">🔊</button>
+      <button id="bgmBtn" type="button" title="배경음 켜기/끄기">🎵</button>
+      <button id="fullBtn" type="button" title="전체 화면">⛶</button>
+    </div>
+  </header>
+
+  <section id="pickCode" class="pick-code hidden">
+    <h1>진행자 화면</h1>
+    <p>게임방 코드 6자리를 입력하세요.</p>
+    <div><input id="codeInput" maxlength="6" placeholder="ABC123" autocapitalize="characters" spellcheck="false" /><button id="codeGo" type="button">열기</button></div>
+  </section>
+
+  <main id="stage" class="stage hidden">
+    <section class="sc-main">
+      <div id="statusLine" class="status-line">● 대기 중</div>
+
+      <div id="waitingPanel" class="waiting-panel">
+        <h1>모두 들어오세요! 🙌</h1>
+        <p>휴대폰으로 위 주소에 들어가 <b>코드</b>를 입력하면 참가할 수 있어요.</p>
+        <div id="waitingNames" class="waiting-names"></div>
+        <p class="waiting-hint">방장이 시작 버튼을 누르면 게임이 시작돼요.</p>
+      </div>
+
+      <div id="callPanel" class="call-panel hidden">
+        <div class="call-label">방금 나온 상황 <span id="callCount" class="call-count">0 / 25</span></div>
+        <div id="callCard" class="call-card">
+          <span id="callAuto" class="call-auto hidden">⏰ 시간 초과 자동 선택</span>
+          <div id="callText" class="call-text">첫 상황을 기다리는 중…</div>
+          <span id="callStamp" class="call-stamp hidden"></span>
+        </div>
+        <div class="turn-row">
+          <div class="turn-ring" aria-hidden="true">
+            <svg viewBox="0 0 120 120"><circle class="ring-bg" cx="60" cy="60" r="52" /><circle id="ringFg" class="ring-fg" cx="60" cy="60" r="52" /></svg>
+            <span id="ringText">--</span>
+          </div>
+          <div class="turn-info">
+            <span class="turn-label">지금 차례</span>
+            <strong id="turnName">-</strong>
+            <span id="nextName" class="next-name"></span>
+          </div>
+        </div>
+        <div id="alertLine" class="alert-line hidden"></div>
+      </div>
+    </section>
+
+    <aside class="sc-side">
+      <h2>🏆 실시간 순위 <span id="playerCount">0명</span></h2>
+      <ol id="ranking" class="ranking"></ol>
+    </aside>
+
+    <section class="sc-history">
+      <span class="hist-label">지금까지 나온 상황</span>
+      <div id="history" class="history"></div>
+    </section>
+  </main>
+
+  <div id="winOverlay" class="win-overlay hidden" role="dialog" aria-labelledby="winTitle">
+    <div class="win-card">
+      <div id="winIcon" class="win-icon">🏆</div>
+      <h1 id="winTitle">우승!</h1>
+      <p id="winSub"></p>
+      <ol id="winRanking" class="win-ranking"></ol>
+    </div>
+  </div>
+
+  <div id="soundHint" class="sound-hint">🔊 화면을 한 번 클릭하면 효과음이 켜져요</div>
+  <div id="reactionLayer" class="reaction-layer" aria-hidden="true"></div>
+  <div id="toast" class="sc-toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

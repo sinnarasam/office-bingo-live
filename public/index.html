@@ -7,10 +7,10 @@
   <meta name="description" content="동료들과 방을 만들고 실시간으로 함께 즐기는 직장인 공감 빙고!" />
   <title>오피스 빙고 클럽 · 실시간 5×5 빙고</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%AF%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=5" />
-  <script src="/static/realtime.js?v=5" defer></script>
-  <script src="/static/fx.js?v=5" defer></script>
-  <script src="/static/app.js?v=5" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=6" />
+  <script src="/static/realtime.js?v=6" defer></script>
+  <script src="/static/fx.js?v=6" defer></script>
+  <script src="/static/app.js?v=6" defer></script>
 </head>
 <body>
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
@@ -50,14 +50,17 @@
           <section class="board-card">
             <div class="section-top"><div><span class="overline">YOUR BINGO BOARD</span><h2><span id="myName">내</span> 빙고판 <span class="sparkle">✦</span></h2></div><div class="line-counter"><b id="myLines">0</b><small>/ 3 빙고</small></div></div>
             <div id="notice" class="notice" role="status" aria-live="polite">동료가 들어오길 기다리고 있어요.</div>
+            <div id="tensionBar" class="tension-bar hidden" role="status" aria-live="polite"></div>
+            <div id="turnTimer" class="turn-timer hidden" aria-hidden="true"><span id="timerWho" class="timer-who"></span><div class="timer-track"><i id="timerFill"></i></div><span id="timerText" class="timer-text">20초</span></div>
             <div id="boardStage" class="board-stage"><div id="board" class="bingo-board" aria-label="나의 5×5 빙고판"></div><div id="bingoPiece" class="bingo-piece hidden" aria-hidden="true"><span class="piece-body"><b id="pieceLabel">★</b></span><span class="piece-shadow"></span></div></div>
-            <div class="board-bottom"><span>✅ 내 차례에 상황 하나를 고르면 모두의 판에 체크돼요.</span><strong id="myChecked">0 / 25 체크</strong></div>
-            <div id="hostActions" class="host-actions hidden"><button id="startGame" class="button primary full">🚀 모두 준비됐나요? 게임 시작!</button><button id="skipTurn" class="button outline full hidden">⏭ 차례 넘기기 (자리 비운 사람)</button><div class="host-row"><button id="endGame" class="button outline full hidden">🛑 게임 종료</button><button id="resetGame" class="button outline full hidden">🔄 게임 초기화</button></div><p class="host-note">👑 방장 전용 · 방을 만든 사람이 방장이에요.</p></div>
+            <div class="board-bottom"><span>✅ 내 차례에 상황 하나를 고르면 모두의 판에 체크돼요. <em class="legend"><i class="lg-win"></i>내 우승 칸 <i class="lg-danger"></i>상대 우승 칸</em></span><strong id="myChecked">0 / 25 체크</strong></div>
+            <div id="reactionBar" class="reaction-bar" role="group" aria-label="리액션 보내기"><span class="reaction-label">리액션</span><button type="button" data-emoji="😂" aria-label="웃겨요">😂</button><button type="button" data-emoji="👍" aria-label="좋아요">👍</button><button type="button" data-emoji="😱" aria-label="헉">😱</button><button type="button" data-emoji="🔥" aria-label="불타요">🔥</button><button type="button" data-emoji="👏" aria-label="박수">👏</button><button type="button" data-emoji="🥲" aria-label="웃프다">🥲</button></div>
+            <div id="hostActions" class="host-actions hidden"><div class="host-settings"><label class="timer-setting">⏱ 차례 시간 <select id="turnSeconds"><option value="0">끄기</option><option value="15">15초</option><option value="20" selected>20초</option><option value="30">30초</option></select></label><button id="openScreen" class="button small pale hidden" type="button">📺 진행자 화면 열기</button></div><button id="startGame" class="button primary full">🚀 모두 준비됐나요? 게임 시작!</button><button id="skipTurn" class="button outline full hidden">⏭ 차례 넘기기 (자리 비운 사람)</button><div class="host-row"><button id="endGame" class="button outline full hidden">🛑 게임 종료</button><button id="resetGame" class="button outline full hidden">🔄 게임 초기화</button></div><p class="host-note">👑 방장 전용 · 방을 만든 사람이 방장이에요.</p></div>
           </section>
           <aside class="side-column">
             <section class="side-card"><div class="section-top tight"><div><span class="overline">LEADERBOARD</span><h2>🏆 실시간 순위표</h2></div><span id="playerCount" class="count-pill">0명</span></div><div id="leaderboard" class="leaderboard"></div><p class="side-hint">🎯 표시가 지금 차례인 사람이에요. 참가자 클릭 시 빙고판을 볼 수 있어요.</p></section>
             <section class="side-card members-card"><div class="section-top tight"><div><span class="overline">WHO'S HERE</span><h2>👋 함께하는 동료들</h2></div></div><div id="members" class="members"></div></section>
-            <section class="howto"><span class="howto-icon">💡</span><div><b>게임 방법</b><p>들어온 순서대로 한 사람씩 돌아가며 상황 하나를 고르면, 그 상황이 모두의 빙고판에 체크돼요. 칸 배치가 다르니 가로·세로·대각선 3줄을 먼저 완성한 사람이 승리!</p></div></section>
+            <section class="howto"><span class="howto-icon">💡</span><div><b>게임 방법</b><p>들어온 순서대로 한 사람씩 돌아가며 상황 하나를 고르면, 그 상황이 모두의 빙고판에 체크돼요. 칸 배치가 다르니 가로·세로·대각선 3줄을 먼저 완성한 사람이 승리! 시간 안에 못 고르면 자동으로 골라져요. 노란 칸은 내 우승 칸, 빨간 점선 칸은 고르면 상대가 이기는 칸이에요.</p></div></section>
           </aside>
         </div>
       </section>
@@ -67,5 +70,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <div id="resultModal" class="modal result-modal hidden" role="dialog" aria-modal="true" aria-labelledby="resultTitle"><div class="modal-backdrop"></div><div class="modal-card result-card"><button id="closeResult" class="modal-close result-close" aria-label="닫기">✕</button><div id="resultIcon" class="result-icon">🏆</div><span class="overline">GAME OVER</span><h2 id="resultTitle">게임 종료!</h2><p id="resultMessage" class="result-message"></p><div class="result-rank-head"><span>최종 순위</span><small id="resultSummary"></small></div><ol id="resultRanking" class="result-ranking"></ol><div class="result-actions"><button id="resultNewGame" class="button primary full" type="button">🔄 새로 게임 시작</button><button id="resultQuit" class="button outline full" type="button">🚪 그만하기</button></div><p id="resultNote" class="result-note"></p></div></div>
   <div id="opponentModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="opponentTitle"><div class="modal-backdrop" id="modalBackdrop"></div><div class="modal-card"><div class="modal-head"><div><span class="overline">LIVE BOARD</span><h2 id="opponentTitle">동료 빙고판</h2></div><button id="closeModal" class="modal-close" aria-label="닫기">✕</button></div><p id="opponentInfo" class="modal-info"></p><div id="opponentBoard" class="bingo-board opponent-board"></div></div></div>
+  <div id="reactionLayer" class="reaction-layer" aria-hidden="true"></div>
 </body>
 </html>

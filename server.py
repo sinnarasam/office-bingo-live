@@ -35,6 +35,10 @@ LINES = [[row * 5 + col for col in range(5)] for row in range(5)] + [
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 GOAL = 3
 MAX_PLAYERS = 24
+TURN_CHOICES = (0, 15, 20, 30)  # seconds per turn; 0 = no timer
+DEFAULT_TURN_SECONDS = 20
+REACTIONS = ("😂", "👍", "😱", "🔥", "👏", "🥲")
+REACTION_GAP = 0.7  # seconds between reactions from one player
 rooms: dict[str, "Room"] = {}
 lock = asyncio.Lock()
 
@@ -67,6 +71,7 @@ class Player:
     marks: list[bool] = field(default_factory=lambda: [False] * 25)
     ws: Optional[WebSocket] = None
     joined_at: float = field(default_factory=time.monotonic)
+    last_reaction: float = 0.0
 
 
 @dataclass
@@ -85,6 +90,9 @@ class Room:
     last_call: Optional[dict] = None
     picks: dict[str, dict] = field(default_factory=dict)  # phrase -> who picked it (name stamp)
     ended_by_host: bool = False
+    turn_seconds: int = DEFAULT_TURN_SECONDS
+    turn_deadline: Optional[float] = None  # time.monotonic() when the current turn runs out
+    watchers: set = field(default_factory=set)  # projector screens (spectators, not players)
     updated_at: float = field(default_factory=time.monotonic)
 
 
@@ -95,8 +103,13 @@ def ranked(room: Room) -> list[Player]:
     ))
 
 
-def state_for(room: Room, recipient: Player) -> dict:
+def state_for(room: Room, recipient: Optional[Player]) -> dict:
+    remaining = None
+    if room.turn_deadline is not None and room.status == "playing":
+        remaining = max(0.0, room.turn_deadline - time.monotonic())
     return {
+        "turnSeconds": room.turn_seconds, "turnRemaining": remaining,
+        "watchers": len(room.watchers),
         "code": room.code, "status": room.status, "goal": GOAL,
         "hostId": room.host_id, "winnerId": room.winner_id, "winnerName": room.winner_name,
         "winnerIds": room.winner_ids, "endedByHost": room.ended_by_host,
@@ -112,8 +125,13 @@ def state_for(room: Room, recipient: Player) -> dict:
              "board": p.board, "marks": p.marks}
             for index, p in enumerate(ranked(room))
         ],
-        "self": {"id": recipient.id, "board": recipient.board, "marks": recipient.marks},
+        "self": {"id": recipient.id, "board": recipient.board, "marks": recipient.marks} if recipient else None,
     }
+
+
+def start_turn_clock(room: Room) -> None:
+    room.turn_deadline = (time.monotonic() + room.turn_seconds
+                          if room.status == "playing" and room.turn_id and room.turn_seconds else None)
 
 
 def advance_turn(room: Room) -> None:
@@ -121,12 +139,14 @@ def advance_turn(room: Room) -> None:
     order = room.turn_order
     if room.status != "playing" or not order:
         room.turn_id = None
+        room.turn_deadline = None
         return
     i = order.index(room.turn_id) if room.turn_id in order else -1
     for step in range(1, len(order) + 1):
         p = room.players.get(order[(i + step) % len(order)])
         if p and p.ws:
             room.turn_id = p.id
+            start_turn_clock(room)
             return
 
 
@@ -152,8 +172,13 @@ def set_host_if_missing(room: Room) -> None:
 
 def disconnect(ws: WebSocket, session: dict, remove: bool = False) -> None:
     code, pid = session.get("code"), session.get("id")
+    watching = session.get("watch")
     session.clear()
     room = rooms.get(code)
+    if watching:
+        if room:
+            room.watchers.discard(ws)
+        return
     player = room.players.get(pid) if room else None
     if not player or player.ws is not ws:
         return
@@ -192,8 +217,46 @@ async def publish(room: Room) -> None:
                 await asyncio.wait_for(p.ws.send_json({"event": "room:state", "data": state_for(room, p)}), timeout=3)
             except (RuntimeError, OSError, WebSocketDisconnect, asyncio.TimeoutError):
                 p.ws = None
+    if room.watchers:
+        screen_state = state_for(room, None)
+        for w in list(room.watchers):
+            try:
+                await asyncio.wait_for(w.send_json({"event": "room:state", "data": screen_state}), timeout=3)
+            except (RuntimeError, OSError, WebSocketDisconnect, asyncio.TimeoutError):
+                room.watchers.discard(w)
     set_host_if_missing(room)
     ensure_turn(room)
+
+
+async def broadcast(room: Room, message: dict) -> None:
+    """Send a one-off event (not a state change) to every player and screen."""
+    targets = [p.ws for p in room.players.values() if p.ws] + list(room.watchers)
+    for w in targets:
+        try:
+            await asyncio.wait_for(w.send_json(message), timeout=3)
+        except (RuntimeError, OSError, WebSocketDisconnect, asyncio.TimeoutError):
+            pass
+
+
+def apply_pick(room: Room, player: Player, phrase: str, auto: bool = False) -> None:
+    """Check `phrase` on every board for `player`'s turn, then decide a winner or pass the turn."""
+    room.called.append(phrase)
+    room.picks[phrase] = {"id": player.id, "name": player.name}
+    room.last_call = {"id": player.id, "name": player.name, "phrase": phrase, "n": len(room.called), "auto": auto}
+    for p in room.players.values():
+        p.marks[p.board.index(phrase)] = True
+    winners = [p for p in room.players.values() if bingo_count(p.marks) >= GOAL]
+    if winners:
+        # The picker wins ties; otherwise everyone who reached 3 lines together shares the win.
+        winners.sort(key=lambda p: (p.id != player.id, room.turn_order.index(p.id) if p.id in room.turn_order else 99))
+        room.winner_ids = [p.id for p in winners]
+        room.winner_id = winners[0].id
+        room.winner_name = ", ".join(p.name for p in winners)
+        room.status = "finished"
+        room.turn_id = None
+        room.turn_deadline = None
+    else:
+        advance_turn(room)
 
 
 async def respond(ws: WebSocket, request_id: object, data: dict) -> None:
@@ -229,6 +292,17 @@ async def handle(ws: WebSocket, session: dict, event: str, payload: object) -> d
     if event == "room:leave":
         disconnect(ws, session, remove=True)
         return {"ok": True}
+    if event == "room:watch":
+        code = payload.get("code", "")
+        code = code.strip().upper() if isinstance(code, str) else ""
+        room = rooms.get(code)
+        if not room:
+            return {"ok": False, "error": "게임방을 찾을 수 없습니다. 코드를 확인해주세요."}
+        if session.get("code"):
+            return {"ok": False, "error": "이미 게임방에 들어가 있습니다. 새 탭에서 열어주세요."}
+        room.watchers.add(ws)
+        session.update({"code": room.code, "watch": True})
+        return {"ok": True, "code": room.code}
     room, player = active_room(ws, session)
     if not room:
         return {"ok": False, "error": "게임방에 다시 입장해주세요."}
@@ -255,22 +329,24 @@ async def handle(ws: WebSocket, session: dict, event: str, payload: object) -> d
         phrase = player.board[index]
         if phrase in room.called:
             return {"ok": False, "error": "이미 선택된 상황이에요. 다른 칸을 골라주세요."}
-        room.called.append(phrase)
-        room.picks[phrase] = {"id": player.id, "name": player.name}
-        room.last_call = {"id": player.id, "name": player.name, "phrase": phrase, "n": len(room.called)}
-        for p in room.players.values():
-            p.marks[p.board.index(phrase)] = True
-        winners = [p for p in room.players.values() if bingo_count(p.marks) >= GOAL]
-        if winners:
-            # The picker wins ties; otherwise everyone who reached 3 lines together shares the win.
-            winners.sort(key=lambda p: (p.id != player.id, room.turn_order.index(p.id) if p.id in room.turn_order else 99))
-            room.winner_ids = [p.id for p in winners]
-            room.winner_id = winners[0].id
-            room.winner_name = ", ".join(p.name for p in winners)
-            room.status = "finished"
-            room.turn_id = None
-        else:
-            advance_turn(room)
+        apply_pick(room, player, phrase)
+    elif event == "settings:update":
+        seconds = payload.get("turnSeconds")
+        if player.id != room.host_id:
+            return {"ok": False, "error": "방장만 설정을 바꿀 수 있습니다."}
+        if type(seconds) is not int or seconds not in TURN_CHOICES:
+            return {"ok": False, "error": "차례 시간은 끄기·15초·20초·30초 중에서 고를 수 있습니다."}
+        room.turn_seconds = seconds
+        start_turn_clock(room)
+    elif event == "reaction":
+        emoji = payload.get("emoji")
+        if emoji not in REACTIONS:
+            return {"ok": False, "error": "보낼 수 없는 리액션입니다."}
+        now = time.monotonic()
+        if now - player.last_reaction < REACTION_GAP:
+            return {"ok": False, "error": "리액션은 잠시 후 다시 보낼 수 있어요.", "quiet": True}
+        player.last_reaction = now
+        await broadcast(room, {"event": "room:reaction", "data": {"id": player.id, "name": player.name, "emoji": emoji}})
     elif event == "turn:skip":
         if player.id != room.host_id or room.status != "playing":
             return {"ok": False, "error": "방장만 진행 중인 게임의 차례를 넘길 수 있습니다."}
@@ -280,6 +356,7 @@ async def handle(ws: WebSocket, session: dict, event: str, payload: object) -> d
             return {"ok": False, "error": "방장만 진행 중인 게임을 종료할 수 있습니다."}
         room.status = "finished"
         room.turn_id = None
+        room.turn_deadline = None
         room.ended_by_host = True
     elif event == "game:reset":
         if player.id != room.host_id:
@@ -290,6 +367,7 @@ async def handle(ws: WebSocket, session: dict, event: str, payload: object) -> d
         room.winner_ids = []
         room.turn_order = []
         room.turn_id = None
+        room.turn_deadline = None
         room.called = []
         room.picks = {}
         room.last_call = None
@@ -338,6 +416,11 @@ async def index():
     return FileResponse(ROOT / "public" / "index.html")
 
 
+@app.get("/screen")
+async def screen():
+    return FileResponse(ROOT / "public" / "screen.html")
+
+
 @app.get("/health")
 async def health():
     return {"ok": True}
@@ -368,7 +451,7 @@ async def websocket_endpoint(ws: WebSocket):
                 else:
                     result = await handle(ws, session, event, data.get("data"))
                 await respond(ws, data.get("requestId"), result)
-                if result.get("ok") and event in ("room:create", "room:join", "room:leave", "game:start", "game:reset", "board:toggle", "turn:skip", "game:end"):
+                if result.get("ok") and event in ("room:create", "room:join", "room:leave", "game:start", "game:reset", "board:toggle", "turn:skip", "game:end", "settings:update", "room:watch"):
                     touched_room = rooms.get(session.get("code") or previous_code)
                     if touched_room:
                         await publish(touched_room)
@@ -393,8 +476,35 @@ async def start_cleanup():
                     if not any(p.ws for p in room.players.values()) and now - room.updated_at > 7200:
                         del rooms[code]
     app.state.cleanup_task = asyncio.create_task(cleanup())
+    app.state.clock_task = asyncio.create_task(turn_clock())
+
+
+async def check_turn_clocks() -> None:
+    """Auto-pick a random remaining situation for any turn whose time ran out."""
+    async with lock:
+        now = time.monotonic()
+        for room in list(rooms.values()):
+            if room.status != "playing" or room.turn_deadline is None or now < room.turn_deadline:
+                continue
+            player = room.players.get(room.turn_id)
+            remaining = [ph for ph in player.board if ph not in room.called] if player else []
+            if not remaining:
+                advance_turn(room)
+            else:
+                apply_pick(room, player, secrets.choice(remaining), auto=True)
+            await publish(room)
+
+
+async def turn_clock():
+    while True:
+        await asyncio.sleep(0.5)
+        try:
+            await check_turn_clocks()
+        except Exception:  # the clock must keep running whatever happens in one room
+            pass
 
 
 @app.on_event("shutdown")
 async def stop_cleanup():
     app.state.cleanup_task.cancel()
+    app.state.clock_task.cancel()

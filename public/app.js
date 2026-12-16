@@ -133,6 +133,28 @@
   for (let c = 0; c < 5; c++) lines.push(Array.from({ length: 5 }, (_, r) => r * 5 + c));
   lines.push([0,6,12,18,24], [4,8,12,16,20]);
   const completedIndices = marks => new Set(lines.filter(line => line.every(index => marks[index])).flat());
+  const countLines = marks => lines.filter(line => line.every(i => marks[i])).length;
+  // Tiles that would complete at least one line ("리치" tiles).
+  const reachTiles = marks => {
+    const set = new Set();
+    lines.forEach(line => { const open = line.filter(i => !marks[i]); if (open.length === 1) set.add(open[0]); });
+    return set;
+  };
+  // Tiles that would make this board reach the goal (= win) if called next.
+  const winTiles = (marks, goal) => {
+    const set = new Set();
+    reachTiles(marks).forEach(i => { const m = marks.slice(); m[i] = true; if (countLines(m) >= goal) set.add(i); });
+    return set;
+  };
+  // { playerId: [phrases that would make them win] } for everyone one call away from winning.
+  const nearWinners = () => {
+    const out = {};
+    (state?.players || []).forEach(p => {
+      const w = winTiles(p.marks, state.goal || 3);
+      if (w.size) out[p.id] = [...w].map(i => p.board[i]);
+    });
+    return out;
+  };
   // Name stamp: who picked this situation, in that player's own color (fixed by turn order).
   const STAMP_COLORS = 8;
   const stampColor = id => {
@@ -163,13 +185,20 @@
   const fillBoard = (element, board, marks, enabled, effects = {}) => {
     const completed = completedIndices(marks);
     const fragment = document.createDocumentFragment();
+    const reach = effects.tension ? reachTiles(marks) : null;
+    const win = effects.tension ? winTiles(marks, state?.goal || 3) : null;
     board.forEach((text, index) => {
       // Only unchecked tiles can be picked, and only on my turn.
       let extra = '';
       if (effects.justIdx === index) extra += ' just-marked';
       if (effects.flashSet?.has(index)) extra += ' line-flash';
+      if (win?.has(index)) extra += ' win-tile';
+      else if (reach?.has(index)) extra += ' reach-tile';
+      if (!marks[index] && effects.danger?.has(text) && !win?.has(index)) extra += ' danger-tile';
       const tile = makeTile(text, marks[index], completed.has(index), enabled && !marks[index], () => pickTile(tile, index), extra);
       if (extra) tile.style.setProperty('--land-delay', `${effects.delay || 0}ms`);
+      if (extra.includes('win-tile')) tile.title = '🔥 이 상황이 나오면 내가 우승!';
+      else if (extra.includes('danger-tile')) tile.title = `⚠️ 고르면 ${effects.danger.get(text)}님이 우승해요`;
       fragment.append(tile);
     });
     element.replaceChildren(fragment);
@@ -250,10 +279,11 @@
     const members = document.createDocumentFragment();
     const medals = ['🥇','🥈','🥉'];
     const order = state.turnOrder?.length ? state.turnOrder : [];
+    const nearMap = nearWinners();
     players.forEach((player, index) => {
       const row = document.createElement('button');
       row.type = 'button';
-      row.className = `leader-row${player.id === state.self.id ? ' self' : ''}${player.id === state.turnId ? ' turn' : ''}`;
+      row.className = `leader-row${player.id === state.self.id ? ' self' : ''}${player.id === state.turnId ? ' turn' : ''}${state.status === 'playing' && nearMap[player.id] ? ' near' : ''}`;
       row.title = `${player.name}님의 빙고판 보기`;
       const rank = document.createElement('span');
       rank.className = 'rank'; rank.textContent = medals[index] || String(index + 1);
@@ -263,7 +293,7 @@
       const label = document.createElement('span');
       label.className = 'leader-name';
       const labelName = document.createElement('strong'); labelName.textContent = `${player.name}${player.id === state.self.id ? ' (나)' : ''}`;
-      const desc = document.createElement('small'); desc.textContent = `${player.id === state.turnId ? '🎯 지금 차례 · ' : ''}${player.isHost ? '👑 방장 · ' : ''}${player.connected ? '온라인' : '오프라인'}`;
+      const desc = document.createElement('small'); desc.textContent = `${state.status === 'playing' && nearMap[player.id] ? '🔥 리치 · ' : ''}${player.id === state.turnId ? '🎯 지금 차례 · ' : ''}${player.isHost ? '👑 방장 · ' : ''}${player.connected ? '온라인' : '오프라인'}`;
       label.append(labelName, desc);
       const stats = document.createElement('span'); stats.className = 'leader-stats';
       const bold = document.createElement('strong'); bold.textContent = `${player.lines} 빙고`;
@@ -366,6 +396,76 @@
   });
   $('resultQuit').addEventListener('click', () => { hideResult(); $('leaveRoom').click(); });
 
+  // ---- Tension banner ----
+  const renderTension = (myWin, rivals, myTurn) => {
+    const bar = $('tensionBar');
+    bar.className = 'tension-bar';
+    if (myWin) {
+      bar.classList.add('mine');
+      bar.textContent = `🔥 리치! ${myWin === 1 ? '노란 칸 하나' : `노란 칸 ${myWin}개 중 하나`}만 나오면 우승!${myTurn ? ' 지금 직접 골라 보세요!' : ''}`;
+    } else if (rivals.length) {
+      bar.classList.add('rival');
+      bar.textContent = `⚠️ ${rivals.join(', ')}님 우승 직전! ${myTurn ? '빨간 점선 칸을 고르면 상대가 이겨요.' : '내 차례엔 빨간 점선 칸을 피하세요.'}`;
+    } else bar.classList.add('hidden');
+  };
+  // ---- Turn timer (server is the referee; this is only the countdown display) ----
+  let timerDeadline = null, timerTotal = 0, timerRaf = null, lastTickSec = null, timerMine = false;
+  const timerLoop = () => {
+    timerRaf = null;
+    if (timerDeadline === null) return;
+    const left = Math.max(0, timerDeadline - performance.now()) / 1000;
+    const sec = Math.ceil(left);
+    $('timerFill').style.transform = `scaleX(${timerTotal ? Math.min(1, left / timerTotal) : 0})`;
+    $('timerText').textContent = `${sec}초`;
+    const urgent = left <= 5;
+    $('turnTimer').classList.toggle('urgent', urgent);
+    $('board').classList.toggle('hurry', urgent && timerMine);
+    if (timerMine && urgent && sec !== lastTickSec && sec > 0) { fx.play(sec <= 3 ? 'tickHigh' : 'tick'); lastTickSec = sec; }
+    if (left > 0) timerRaf = requestAnimationFrame(timerLoop);
+  };
+  const syncTimer = myTurn => {
+    const on = state?.status === 'playing' && state.turnRemaining !== null && state.turnRemaining !== undefined;
+    $('turnTimer').classList.toggle('hidden', !on);
+    $('turnTimer').classList.toggle('mine', on && myTurn);
+    if (!on) { timerDeadline = null; $('board').classList.remove('hurry'); return; }
+    timerMine = myTurn;
+    timerTotal = state.turnSeconds || 20;
+    timerDeadline = performance.now() + state.turnRemaining * 1000;
+    $('timerWho').textContent = myTurn ? '내 차례' : `${state.turnName || ''}님 차례`;
+    lastTickSec = null;
+    if (!timerRaf) timerRaf = requestAnimationFrame(timerLoop);
+  };
+  $('turnSeconds').addEventListener('change', e => sendAction('settings:update', { turnSeconds: Number(e.target.value) }));
+  $('openScreen').addEventListener('click', () => { if (currentCode) window.open(`/screen?room=${encodeURIComponent(currentCode)}`, '_blank', 'noopener'); });
+  // ---- Emoji reactions ----
+  const spawnReaction = (emoji, name, mine) => {
+    const layer = $('reactionLayer');
+    if (layer.childElementCount > 30) layer.firstElementChild.remove();
+    const el = document.createElement('div');
+    el.className = `reaction-float${mine ? ' mine' : ''}`;
+    el.style.left = `${8 + Math.random() * 78}%`;
+    el.style.setProperty('--drift', `${(Math.random() * 80 - 40).toFixed(0)}px`);
+    const e = document.createElement('span'); e.className = 'reaction-emoji'; e.textContent = emoji;
+    const n = document.createElement('span'); n.className = 'reaction-name'; n.textContent = name;
+    el.append(e, n);
+    layer.append(el);
+    setTimeout(() => el.remove(), 2600);
+  };
+  document.querySelectorAll('#reactionBar button').forEach(btn => btn.addEventListener('click', () => {
+    if (!socket.connected || !currentCode) return;
+    fx.play('pop');
+    const bar = $('reactionBar');
+    bar.classList.add('cooling');
+    setTimeout(() => bar.classList.remove('cooling'), 700);
+    socket.emit('reaction', { emoji: btn.dataset.emoji }, () => {});
+  }));
+  socket.on('room:reaction', r => {
+    if (!state) return;
+    const mine = r.id === state.self?.id;
+    if (!mine) fx.play('pop');
+    spawnReaction(r.emoji, r.name, mine);
+  });
+
   const render = () => {
     if (!state || !currentCode) return;
     const me = state.players.find(player => player.id === state.self.id);
@@ -400,7 +500,18 @@
     const delay = justIdx >= 0 ? flightTime(piece.classList.contains('hidden') ? null : pieceAt, justIdx) : 0;
     const nowCompleted = completedIndices(state.self.marks);
     const flashSet = first ? null : new Set([...nowCompleted].filter(i => !prev.completed.has(i)));
-    fillBoard($('board'), state.self.board, state.self.marks, myTurn, { justIdx, flashSet, delay });
+    // ---- tension: my reach tiles, opponents one call from winning ----
+    const near = playing ? nearWinners() : {};
+    const danger = new Map();
+    Object.entries(near).forEach(([id, phrases]) => {
+      if (id === state.self.id) return;
+      const who = state.players.find(p => p.id === id)?.name || '동료';
+      phrases.forEach(ph => danger.set(ph, danger.has(ph) ? `${danger.get(ph)}, ${who}` : who));
+    });
+    const myWin = playing && near[state.self.id] ? near[state.self.id].length : 0;
+    const rivals = Object.keys(near).filter(id => id !== state.self.id).map(id => state.players.find(p => p.id === id)?.name).filter(Boolean);
+    renderTension(myWin, rivals, myTurn);
+    fillBoard($('board'), state.self.board, state.self.marks, myTurn, { justIdx, flashSet, delay, tension: playing, danger });
     $('board').classList.toggle('waiting-turn', playing && !myTurn);
     $('board').classList.toggle('my-turn', myTurn);
     if (justIdx >= 0) {
@@ -413,6 +524,12 @@
       if (idx >= 0) { $('pieceLabel').textContent = [...last.name][0] || '★'; piece.classList.remove('hidden'); pieceAt = idx; placePiece(idx); }
     }
     if ((state.calledCount || 0) === 0 && !piece.classList.contains('hidden')) hidePiece();
+    if (!first && playing) {
+      if (myWin && !prev.myWin) { setTimeout(() => { fx.play('reach'); toast(`🔥 리치! ${myWin === 1 ? '이 한 칸' : `${myWin}칸 중 하나`}만 나오면 우승!`); }, delay + 450); }
+      const newRivals = rivals.filter(n => !(prev.rivals || []).includes(n));
+      if (newRivals.length && !myWin) setTimeout(() => { fx.play('danger'); toast(`⚠️ ${newRivals.join(', ')}님 우승 직전! 내 판의 빨간 점선 칸은 피하세요.`); }, delay + 650);
+    }
+    if (!first && newCall && last.auto) setTimeout(() => fx.play('timeout'), 0);
     if (!first) {
       if (prev.status === 'waiting' && playing) fx.play('start');
       if (flashSet?.size && me.lines > prev.lines) setTimeout(() => fx.play('line'), delay + 120);
@@ -431,15 +548,20 @@
       resultTimer = setTimeout(showResult, first ? 300 : delay + (state.endedByHost ? 600 : 1600));
     } else if (!finished && (resultOpen() || resultTimer)) hideResult();
     else if (finished && resultOpen()) fillResult();
-    prev = { called: state.calledCount || 0, status: state.status, lines: me.lines, myTurn, completed: nowCompleted };
+    prev = { called: state.calledCount || 0, status: state.status, lines: me.lines, myTurn, completed: nowCompleted, myWin, rivals };
+    syncTimer(myTurn);
     $('hostActions').classList.toggle('hidden', !isHost);
     $('startGame').classList.toggle('hidden', !waiting);
     $('startGame').disabled = state.players.filter(p => p.connected).length < 2;
     $('skipTurn').classList.toggle('hidden', !playing);
+    $('openScreen').classList.toggle('hidden', !isHost);
+    if (document.activeElement !== $('turnSeconds')) $('turnSeconds').value = String(state.turnSeconds ?? 20);
     $('endGame').classList.toggle('hidden', !playing);
     $('resetGame').classList.toggle('hidden', waiting);
     $('resetGame').textContent = playing ? '🔄 게임 초기화' : '🔄 초기화하고 새 라운드 준비';
-    if ((state.calledCount || 0) > lastCalled && last) {
+    if ((state.calledCount || 0) > lastCalled && last && last.auto) {
+      toast(`⏰ 시간 초과! ${last.name}님 대신 “${last.phrase}” 자동 선택${myTurn ? ' → 이제 내 차례예요!' : ''}`);
+    } else if ((state.calledCount || 0) > lastCalled && last) {
       toast(myTurn ? `📣 ${last.name}님: “${last.phrase}” → 이제 내 차례예요!` : `📣 ${last.name}님: “${last.phrase}”`);
     } else if (myTurn && state.calledCount === 0 && lastCalled === 0 && !render.announcedStart) {
       toast('🎯 첫 번째 차례예요! 상황 하나를 골라주세요.');
