@@ -7,10 +7,10 @@
   <meta name="description" content="동료들과 방을 만들고 실시간으로 함께 즐기는 직장인 공감 빙고!" />
   <title>오피스 빙고 클럽 · 실시간 5×5 빙고</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%AF%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/style.css?v=3" />
-  <script src="/static/realtime.js?v=3" defer></script>
-  <script src="/static/fx.js?v=3" defer></script>
-  <script src="/static/app.js?v=3" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=4" />
+  <script src="/static/realtime.js?v=4" defer></script>
+  <script src="/static/fx.js?v=4" defer></script>
+  <script src="/static/app.js?v=4" defer></script>
 </head>
 <body>
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
@@ -65,6 +65,7 @@
     <footer>MADE FOR THE 9 TO 6 SURVIVORS <span>♥</span> 작은 공감이 큰 웃음이 되는 시간</footer>
   </div>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="resultModal" class="modal result-modal hidden" role="dialog" aria-modal="true" aria-labelledby="resultTitle"><div class="modal-backdrop"></div><div class="modal-card result-card"><button id="closeResult" class="modal-close result-close" aria-label="닫기">✕</button><div id="resultIcon" class="result-icon">🏆</div><span class="overline">GAME OVER</span><h2 id="resultTitle">게임 종료!</h2><p id="resultMessage" class="result-message"></p><div class="result-rank-head"><span>최종 순위</span><small id="resultSummary"></small></div><ol id="resultRanking" class="result-ranking"></ol><div class="result-actions"><button id="resultNewGame" class="button primary full" type="button">🔄 새로 게임 시작</button><button id="resultQuit" class="button outline full" type="button">🚪 그만하기</button></div><p id="resultNote" class="result-note"></p></div></div>
   <div id="opponentModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="opponentTitle"><div class="modal-backdrop" id="modalBackdrop"></div><div class="modal-card"><div class="modal-head"><div><span class="overline">LIVE BOARD</span><h2 id="opponentTitle">동료 빙고판</h2></div><button id="closeModal" class="modal-close" aria-label="닫기">✕</button></div><p id="opponentInfo" class="modal-info"></p><div id="opponentBoard" class="bingo-board opponent-board"></div></div></div>
 </body>
 </html>

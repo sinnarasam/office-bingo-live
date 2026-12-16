@@ -124,6 +124,7 @@
     $('roomCode').value = '';
     fx.setScene(false);
     prev = null;
+    hideResult();
     hidePiece();
     closeModal();
   });
@@ -269,6 +270,86 @@
     $('leaderboard').replaceChildren(leaders);
     $('members').replaceChildren(members);
   };
+  // ---- Game-over popup: congratulations, final ranking, new game / quit ----
+  let resultTimer = null;
+  const resultOpen = () => !$('resultModal').classList.contains('hidden');
+  const fillResult = () => {
+    if (!state) return;
+    const winners = state.winnerIds?.length ? state.winnerIds : (state.winnerId ? [state.winnerId] : []);
+    const names = winners.map(id => state.players.find(p => p.id === id)?.name).filter(Boolean);
+    const iWon = winners.includes(state.self.id);
+    const isHost = state.hostId === state.self.id;
+    $('resultModal').classList.toggle('won', iWon);
+    if (state.endedByHost) {
+      $('resultIcon').textContent = '🛑';
+      $('resultTitle').textContent = '게임이 종료됐어요';
+      $('resultMessage').textContent = '방장이 게임을 끝냈어요. 지금까지의 순위를 확인해 보세요!';
+    } else if (iWon) {
+      $('resultIcon').textContent = '🏆';
+      $('resultTitle').textContent = names.length > 1 ? '공동 우승! 축하해요!' : '우승을 축하해요!';
+      $('resultMessage').textContent = names.length > 1
+        ? `🎉 ${names.join(', ')}님이 함께 3빙고를 완성했어요! 오늘의 빙고왕은 바로 여러분!`
+        : `🎉 ${names[0]}님, 가장 먼저 3빙고를 완성했어요! 오늘의 빙고왕입니다!`;
+    } else {
+      $('resultIcon').textContent = '🎉';
+      $('resultTitle').textContent = `${names.join(', ') || '동료'}님 우승!`;
+      $('resultMessage').textContent = `👏 ${names.join(', ')}님이 먼저 3빙고를 완성했어요. 모두 축하해 주세요! 다음 판은 내가 이길 차례!`;
+    }
+    $('resultSummary').textContent = `${state.calledCount || 0}개 상황 · ${state.players.length}명 참가`;
+    const medals = ['🥇', '🥈', '🥉'];
+    const list = document.createDocumentFragment();
+    state.players.forEach((player, index) => {
+      const li = document.createElement('li');
+      li.className = `result-row${winners.includes(player.id) ? ' winner' : ''}${player.id === state.self.id ? ' self' : ''}`;
+      li.style.animationDelay = `${0.25 + index * 0.08}s`;
+      const rank = document.createElement('span'); rank.className = 'result-rank'; rank.textContent = medals[index] || `${index + 1}위`;
+      const name = document.createElement('strong'); name.textContent = `${player.name}${player.id === state.self.id ? ' (나)' : ''}${winners.includes(player.id) ? ' 👑' : ''}`;
+      const stat = document.createElement('span'); stat.className = 'result-stat';
+      const lines = document.createElement('b'); lines.textContent = `${player.lines} 빙고`;
+      const checked = document.createElement('small'); checked.textContent = `${player.checked}칸`;
+      stat.append(lines, checked);
+      li.append(rank, name, stat);
+      list.append(li);
+    });
+    $('resultRanking').replaceChildren(list);
+    $('resultNewGame').textContent = isHost ? '🔄 새로 게임 시작' : '🔄 새 게임 기다리기';
+    $('resultNote').textContent = isHost
+      ? '👑 방장이 누르면 모두의 판이 새로 섞이고 바로 다음 판이 시작돼요.'
+      : '방장이 새 게임을 시작하면 이 창이 닫히고 자동으로 시작돼요.';
+  };
+  const showResult = () => {
+    clearTimeout(resultTimer);
+    resultTimer = null;
+    if (state?.status !== 'finished') return;
+    closeModal();
+    fillResult();
+    $('resultModal').classList.remove('hidden');
+  };
+  const hideResult = () => {
+    clearTimeout(resultTimer);
+    resultTimer = null;
+    $('resultModal').classList.add('hidden');
+  };
+  $('closeResult').addEventListener('click', hideResult);
+  $('resultNewGame').addEventListener('click', async () => {
+    if (state?.hostId !== state?.self.id) {
+      hideResult();
+      return toast('방장이 새 게임을 시작하면 바로 알려드릴게요! ⏳');
+    }
+    const btn = $('resultNewGame');
+    btn.disabled = true;
+    try {
+      await reply('game:reset', {});
+      if (state.players.filter(p => p.connected).length >= 2) {
+        await reply('game:start', {});
+        toast('🚀 새 게임 시작! 판이 새로 섞였어요.');
+      } else toast('새 게임을 준비했어요. 동료가 들어오면 시작 버튼을 눌러주세요.');
+      hideResult();
+    } catch (error) { toast(error.message); }
+    finally { btn.disabled = false; }
+  });
+  $('resultQuit').addEventListener('click', () => { hideResult(); $('leaveRoom').click(); });
+
   const render = () => {
     if (!state || !currentCode) return;
     const me = state.players.find(player => player.id === state.self.id);
@@ -329,6 +410,11 @@
         }, delay + 500);
       }
     }
+    if (finished && (first || prev.status !== 'finished')) {
+      clearTimeout(resultTimer);
+      resultTimer = setTimeout(showResult, first ? 300 : delay + (state.endedByHost ? 600 : 1600));
+    } else if (!finished && (resultOpen() || resultTimer)) hideResult();
+    else if (finished && resultOpen()) fillResult();
     prev = { called: state.calledCount || 0, status: state.status, lines: me.lines, myTurn, completed: nowCompleted };
     $('hostActions').classList.toggle('hidden', !isHost);
     $('startGame').classList.toggle('hidden', !waiting);
@@ -367,7 +453,7 @@
   }
   $('closeModal').addEventListener('click', closeModal);
   $('modalBackdrop').addEventListener('click', closeModal);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') { closeModal(); hideResult(); } });
   socket.on('room:state', next => {
     // The first room-state event can race with the successful join ack.
     if (!currentCode || next.code !== currentCode) return;
