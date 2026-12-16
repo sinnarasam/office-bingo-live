@@ -83,6 +83,7 @@ class Room:
     turn_id: Optional[str] = None
     called: list[str] = field(default_factory=list)
     last_call: Optional[dict] = None
+    picks: dict[str, dict] = field(default_factory=dict)  # phrase -> who picked it (name stamp)
     ended_by_host: bool = False
     updated_at: float = field(default_factory=time.monotonic)
 
@@ -103,6 +104,7 @@ def state_for(room: Room, recipient: Player) -> dict:
         "turnName": room.players[room.turn_id].name if room.turn_id in room.players else None,
         "turnOrder": [pid for pid in room.turn_order if pid in room.players],
         "calledCount": len(room.called), "lastCall": room.last_call,
+        "picks": room.picks,
         "players": [
             {"id": p.id, "name": p.name, "rank": index + 1,
              "connected": p.ws is not None, "checked": sum(p.marks),
@@ -254,6 +256,7 @@ async def handle(ws: WebSocket, session: dict, event: str, payload: object) -> d
         if phrase in room.called:
             return {"ok": False, "error": "이미 선택된 상황이에요. 다른 칸을 골라주세요."}
         room.called.append(phrase)
+        room.picks[phrase] = {"id": player.id, "name": player.name}
         room.last_call = {"id": player.id, "name": player.name, "phrase": phrase, "n": len(room.called)}
         for p in room.players.values():
             p.marks[p.board.index(phrase)] = True
@@ -288,6 +291,7 @@ async def handle(ws: WebSocket, session: dict, event: str, payload: object) -> d
         room.turn_order = []
         room.turn_id = None
         room.called = []
+        room.picks = {}
         room.last_call = None
         room.ended_by_host = False
         for p in room.players.values():

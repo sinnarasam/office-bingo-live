@@ -133,11 +133,27 @@
   for (let c = 0; c < 5; c++) lines.push(Array.from({ length: 5 }, (_, r) => r * 5 + c));
   lines.push([0,6,12,18,24], [4,8,12,16,20]);
   const completedIndices = marks => new Set(lines.filter(line => line.every(index => marks[index])).flat());
+  // Name stamp: who picked this situation, in that player's own color (fixed by turn order).
+  const STAMP_COLORS = 8;
+  const stampColor = id => {
+    const order = state?.turnOrder?.length ? state.turnOrder : (state?.players || []).map(p => p.id);
+    const i = order.indexOf(id);
+    return (i < 0 ? 0 : i) % STAMP_COLORS;
+  };
   const makeTile = (text, marked, completed, enabled, onClick, extra = '') => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `bingo-tile${marked ? ' checked' : ''}${completed && marked ? ' completed' : ''}${extra}`;
     button.textContent = text;
+    const pick = marked ? state?.picks?.[text] : null;
+    if (pick) {
+      const stamp = document.createElement('span');
+      stamp.className = `tile-stamp stamp-${stampColor(pick.id)}`;
+      stamp.textContent = pick.name;
+      stamp.setAttribute('aria-hidden', 'true');
+      button.title = `${pick.name}님이 고른 상황`;
+      button.append(stamp);
+    }
     button.disabled = !enabled;
     button.setAttribute('aria-pressed', String(marked));
     if (enabled) button.addEventListener('click', onClick);

@@ -63,6 +63,7 @@ def test_multiplayer_flow_and_win():
                 assert a_state["self"]["marks"][0]
                 assert b_state["turnId"] == b_state["self"]["id"]
                 assert b_state["lastCall"]["phrase"] == phrase
+                assert b_state["picks"][phrase]["name"] == "직장인A"  # name stamp source
                 assert not send(a, "board:toggle", {"index": 1})["ok"]  # A already picked this turn
                 # B cannot pick an already-called phrase.
                 assert not send(b, "board:toggle", {"index": b_state["self"]["board"].index(phrase)})["ok"]
@@ -91,6 +92,7 @@ def test_multiplayer_flow_and_win():
                 assert a_state["status"] == "waiting"
                 assert all(not mark for mark in b_state["self"]["marks"])
                 assert a_state["winnerId"] is None and a_state["calledCount"] == 0
+                assert a_state["picks"] == {}
                 # Host can end a running game without a winner.
                 assert send(a, "game:start")["ok"]
                 receive_state(a), receive_state(b)

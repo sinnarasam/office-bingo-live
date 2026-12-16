@@ -78,3 +78,12 @@
 @media(max-width:700px){.result-card{padding:24px 16px 18px}.result-icon{font-size:52px}.result-card h2{font-size:22px}}
 @media(prefers-reduced-motion:reduce){.result-card,.result-row,.result-icon{animation:none}}
 .result-card>.overline{display:block}
+
+/* name stamp: who picked the tile */
+.tile-stamp{position:absolute;left:4px;bottom:4px;max-width:calc(100% - 26px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transform:rotate(-9deg);transform-origin:left bottom;font-size:9px;line-height:1.25;font-weight:900;letter-spacing:-.2px;padding:1px 5px;border:1.5px solid currentColor;border-radius:6px;background:#ffffffe6;color:#6b58d4;opacity:.88;pointer-events:none;box-shadow:0 1px 0 #0000001a}
+.stamp-0{color:#6b58d4}.stamp-1{color:#d9534f}.stamp-2{color:#1f9d7a}.stamp-3{color:#d98a1c}
+.stamp-4{color:#2f7fd6}.stamp-5{color:#c2408f}.stamp-6{color:#5b8a1f}.stamp-7{color:#7a5a3a}
+.bingo-tile.just-marked .tile-stamp{animation:stamp-in .38s cubic-bezier(.2,1.6,.4,1) both;animation-delay:var(--land-delay,0ms)}
+@keyframes stamp-in{0%{opacity:0;transform:rotate(-24deg) scale(1.9)}100%{opacity:.88;transform:rotate(-9deg) scale(1)}}
+.opponent-board .tile-stamp{font-size:8px;padding:0 4px}
+@media (max-width:560px){.tile-stamp{font-size:8px;padding:0 3px;left:2px;bottom:2px}}
