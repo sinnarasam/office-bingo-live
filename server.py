@@ -77,12 +77,19 @@ class Room:
     host_id: Optional[str] = None
     winner_id: Optional[str] = None
     winner_name: Optional[str] = None
+    winner_ids: list[str] = field(default_factory=list)
+    owner_id: Optional[str] = None  # first player (room creator); host returns to them on reconnect
+    turn_order: list[str] = field(default_factory=list)
+    turn_id: Optional[str] = None
+    called: list[str] = field(default_factory=list)
+    last_call: Optional[dict] = None
+    ended_by_host: bool = False
     updated_at: float = field(default_factory=time.monotonic)
 
 
 def ranked(room: Room) -> list[Player]:
     return sorted(room.players.values(), key=lambda p: (
-        0 if p.id == room.winner_id else 1,
+        0 if p.id in room.winner_ids else 1,
         -bingo_count(p.marks), -sum(p.marks), p.joined_at,
     ))
 
@@ -91,6 +98,11 @@ def state_for(room: Room, recipient: Player) -> dict:
     return {
         "code": room.code, "status": room.status, "goal": GOAL,
         "hostId": room.host_id, "winnerId": room.winner_id, "winnerName": room.winner_name,
+        "winnerIds": room.winner_ids, "endedByHost": room.ended_by_host,
+        "turnId": room.turn_id,
+        "turnName": room.players[room.turn_id].name if room.turn_id in room.players else None,
+        "turnOrder": [pid for pid in room.turn_order if pid in room.players],
+        "calledCount": len(room.called), "lastCall": room.last_call,
         "players": [
             {"id": p.id, "name": p.name, "rank": index + 1,
              "connected": p.ws is not None, "checked": sum(p.marks),
@@ -102,7 +114,31 @@ def state_for(room: Room, recipient: Player) -> dict:
     }
 
 
+def advance_turn(room: Room) -> None:
+    """Move the turn to the next connected player in join order."""
+    order = room.turn_order
+    if room.status != "playing" or not order:
+        room.turn_id = None
+        return
+    i = order.index(room.turn_id) if room.turn_id in order else -1
+    for step in range(1, len(order) + 1):
+        p = room.players.get(order[(i + step) % len(order)])
+        if p and p.ws:
+            room.turn_id = p.id
+            return
+
+
+def ensure_turn(room: Room) -> None:
+    p = room.players.get(room.turn_id)
+    if room.status == "playing" and not (p and p.ws):
+        advance_turn(room)
+
+
 def set_host_if_missing(room: Room) -> None:
+    owner = room.players.get(room.owner_id)
+    if owner and owner.ws:
+        room.host_id = owner.id
+        return
     if room.players.get(room.host_id) and room.players[room.host_id].ws:
         return
     next_connected = next((p for p in room.players.values() if p.ws), None)
@@ -120,8 +156,13 @@ def disconnect(ws: WebSocket, session: dict, remove: bool = False) -> None:
     if not player or player.ws is not ws:
         return
     player.ws = None
+    if room.status == "playing" and room.turn_id == pid:
+        advance_turn(room)
     if remove:
         del room.players[pid]
+        room.turn_order = [x for x in room.turn_order if x != pid]
+        if room.turn_id == pid:
+            room.turn_id = None
     if not room.players:
         del rooms[code]
         return
@@ -139,6 +180,8 @@ def active_room(ws: WebSocket, session: dict):
 
 async def publish(room: Room) -> None:
     room.updated_at = time.monotonic()
+    set_host_if_missing(room)
+    ensure_turn(room)
     # Snapshot generated while the global lock is held. All sends finish before
     # handling the next mutation, preserving a consistent ordering of updates.
     for p in room.players.values():
@@ -148,6 +191,7 @@ async def publish(room: Room) -> None:
             except (RuntimeError, OSError, WebSocketDisconnect, asyncio.TimeoutError):
                 p.ws = None
     set_host_if_missing(room)
+    ensure_turn(room)
 
 
 async def respond(ws: WebSocket, request_id: object, data: dict) -> None:
@@ -192,23 +236,60 @@ async def handle(ws: WebSocket, session: dict, event: str, payload: object) -> d
         if sum(p.ws is not None for p in room.players.values()) < 2:
             return {"ok": False, "error": "접속 중인 참가자가 2명 이상이어야 시작할 수 있습니다."}
         room.status = "playing"
+        # Turn order = order of joining the room (first joiner goes first).
+        room.turn_order = [p.id for p in sorted(room.players.values(), key=lambda p: p.joined_at)]
+        room.turn_id = None
+        advance_turn(room)
     elif event == "board:toggle":
+        # One pick per turn; the picked situation is checked on everyone's board.
         index = payload.get("index")
         if room.status != "playing":
-            return {"ok": False, "error": "진행 중인 게임에서만 체크할 수 있습니다."}
+            return {"ok": False, "error": "진행 중인 게임에서만 고를 수 있습니다."}
+        if player.id != room.turn_id:
+            turn = room.players.get(room.turn_id)
+            return {"ok": False, "error": f"지금은 {turn.name if turn else '다른 참가자'}님 차례예요."}
         if type(index) is not int or index < 0 or index >= 25:
             return {"ok": False, "error": "올바르지 않은 칸입니다."}
-        player.marks[index] = not player.marks[index]
-        if bingo_count(player.marks) >= GOAL:
-            room.winner_id = player.id
-            room.winner_name = player.name
+        phrase = player.board[index]
+        if phrase in room.called:
+            return {"ok": False, "error": "이미 선택된 상황이에요. 다른 칸을 골라주세요."}
+        room.called.append(phrase)
+        room.last_call = {"id": player.id, "name": player.name, "phrase": phrase, "n": len(room.called)}
+        for p in room.players.values():
+            p.marks[p.board.index(phrase)] = True
+        winners = [p for p in room.players.values() if bingo_count(p.marks) >= GOAL]
+        if winners:
+            # The picker wins ties; otherwise everyone who reached 3 lines together shares the win.
+            winners.sort(key=lambda p: (p.id != player.id, room.turn_order.index(p.id) if p.id in room.turn_order else 99))
+            room.winner_ids = [p.id for p in winners]
+            room.winner_id = winners[0].id
+            room.winner_name = ", ".join(p.name for p in winners)
             room.status = "finished"
+            room.turn_id = None
+        else:
+            advance_turn(room)
+    elif event == "turn:skip":
+        if player.id != room.host_id or room.status != "playing":
+            return {"ok": False, "error": "방장만 진행 중인 게임의 차례를 넘길 수 있습니다."}
+        advance_turn(room)
+    elif event == "game:end":
+        if player.id != room.host_id or room.status != "playing":
+            return {"ok": False, "error": "방장만 진행 중인 게임을 종료할 수 있습니다."}
+        room.status = "finished"
+        room.turn_id = None
+        room.ended_by_host = True
     elif event == "game:reset":
         if player.id != room.host_id:
-            return {"ok": False, "error": "방장만 새 게임을 준비할 수 있습니다."}
+            return {"ok": False, "error": "방장만 게임을 초기화할 수 있습니다."}
         room.status = "waiting"
         room.winner_id = None
         room.winner_name = None
+        room.winner_ids = []
+        room.turn_order = []
+        room.turn_id = None
+        room.called = []
+        room.last_call = None
+        room.ended_by_host = False
         for p in room.players.values():
             p.board = randomized_board()
             p.marks = [False] * 25
@@ -228,6 +309,8 @@ async def join(ws: WebSocket, session: dict, room: Room, name: str, token: Optio
         room.players[player.id] = player
         if not room.host_id:
             room.host_id = player.id
+        if not room.owner_id:
+            room.owner_id = player.id
     if session.get("code") and (session.get("code") != room.code or session.get("id") != player.id):
         old_code = session.get("code")
         disconnect(ws, session)
@@ -281,7 +364,7 @@ async def websocket_endpoint(ws: WebSocket):
                 else:
                     result = await handle(ws, session, event, data.get("data"))
                 await respond(ws, data.get("requestId"), result)
-                if result.get("ok") and event in ("room:create", "room:join", "room:leave", "game:start", "game:reset", "board:toggle"):
+                if result.get("ok") and event in ("room:create", "room:join", "room:leave", "game:start", "game:reset", "board:toggle", "turn:skip", "game:end"):
                     touched_room = rooms.get(session.get("code") or previous_code)
                     if touched_room:
                         await publish(touched_room)

@@ -35,7 +35,7 @@
           <label for="roomCode">초대 코드</label>
           <input id="roomCode" class="field code-field" maxlength="6" placeholder="6자리 코드 입력" autocapitalize="characters" spellcheck="false" />
           <button id="joinRoom" class="button outline full" type="button">게임방 입장하기 <span>↗</span></button>
-          <p class="entry-note">💡 2명부터 시작 · 최대 24명 · 먼저 3빙고 달성하면 우승!</p>
+          <p class="entry-note">💡 2명부터 시작 · 최대 24명 · 순서대로 한 칸씩 · 먼저 3빙고면 우승!</p>
         </div>
       </section>
       <section id="game" class="game hidden">
@@ -49,13 +49,13 @@
             <div class="section-top"><div><span class="overline">YOUR BINGO BOARD</span><h2><span id="myName">내</span> 빙고판 <span class="sparkle">✦</span></h2></div><div class="line-counter"><b id="myLines">0</b><small>/ 3 빙고</small></div></div>
             <div id="notice" class="notice" role="status" aria-live="polite">동료가 들어오길 기다리고 있어요.</div>
             <div id="board" class="bingo-board" aria-label="나의 5×5 빙고판"></div>
-            <div class="board-bottom"><span>✅ 경험한 상황을 터치해 체크하세요.</span><strong id="myChecked">0 / 25 체크</strong></div>
-            <div id="hostActions" class="host-actions hidden"><button id="startGame" class="button primary full">🚀 모두 준비됐나요? 게임 시작!</button><button id="resetGame" class="button outline full hidden">🔄 새 라운드 준비하기</button></div>
+            <div class="board-bottom"><span>✅ 내 차례에 상황 하나를 고르면 모두의 판에 체크돼요.</span><strong id="myChecked">0 / 25 체크</strong></div>
+            <div id="hostActions" class="host-actions hidden"><button id="startGame" class="button primary full">🚀 모두 준비됐나요? 게임 시작!</button><button id="skipTurn" class="button outline full hidden">⏭ 차례 넘기기 (자리 비운 사람)</button><div class="host-row"><button id="endGame" class="button outline full hidden">🛑 게임 종료</button><button id="resetGame" class="button outline full hidden">🔄 게임 초기화</button></div><p class="host-note">👑 방장 전용 · 방을 만든 사람이 방장이에요.</p></div>
           </section>
           <aside class="side-column">
-            <section class="side-card"><div class="section-top tight"><div><span class="overline">LEADERBOARD</span><h2>🏆 실시간 순위표</h2></div><span id="playerCount" class="count-pill">0명</span></div><div id="leaderboard" class="leaderboard"></div><p class="side-hint">동점이면 체크한 칸 수가 많은 사람이 앞서요. 참가자 클릭 시 빙고판을 볼 수 있어요.</p></section>
+            <section class="side-card"><div class="section-top tight"><div><span class="overline">LEADERBOARD</span><h2>🏆 실시간 순위표</h2></div><span id="playerCount" class="count-pill">0명</span></div><div id="leaderboard" class="leaderboard"></div><p class="side-hint">🎯 표시가 지금 차례인 사람이에요. 참가자 클릭 시 빙고판을 볼 수 있어요.</p></section>
             <section class="side-card members-card"><div class="section-top tight"><div><span class="overline">WHO'S HERE</span><h2>👋 함께하는 동료들</h2></div></div><div id="members" class="members"></div></section>
-            <section class="howto"><span class="howto-icon">💡</span><div><b>게임 방법</b><p>방장이 시작하면 각자의 빙고판에서 공감되는 경험을 체크! 가로·세로·대각선 3줄을 먼저 완성하면 승리해요.</p></div></section>
+            <section class="howto"><span class="howto-icon">💡</span><div><b>게임 방법</b><p>들어온 순서대로 한 사람씩 돌아가며 상황 하나를 고르면, 그 상황이 모두의 빙고판에 체크돼요. 칸 배치가 다르니 가로·세로·대각선 3줄을 먼저 완성한 사람이 승리!</p></div></section>
           </aside>
         </div>
       </section>

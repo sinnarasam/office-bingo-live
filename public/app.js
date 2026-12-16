@@ -8,6 +8,7 @@
   let currentCode = null;
   let waitingForReply = false;
   let lastWinner = null;
+  let lastCalled = 0;
   let selectedOpponent = null;
   let toastTimer = null;
   const storageKey = code => `office-bingo:session:${code}`;
@@ -69,7 +70,15 @@
     catch (error) { toast(error.message); }
   };
   $('startGame').addEventListener('click', () => sendAction('game:start'));
-  $('resetGame').addEventListener('click', () => sendAction('game:reset'));
+  $('resetGame').addEventListener('click', () => {
+    if (state?.status === 'playing' && !window.confirm('진행 중인 게임을 초기화할까요? 모든 체크가 지워지고 대기 상태로 돌아갑니다.')) return;
+    sendAction('game:reset');
+  });
+  $('endGame').addEventListener('click', () => {
+    if (!window.confirm('게임을 지금 종료할까요? 우승자 없이 끝납니다.')) return;
+    sendAction('game:end');
+  });
+  $('skipTurn').addEventListener('click', () => sendAction('turn:skip'));
   const inviteLink = () => `${location.origin}/?room=${encodeURIComponent(currentCode)}`;
   const copyInvite = async () => {
     if (!currentCode) return;
@@ -115,7 +124,8 @@
     const completed = completedIndices(marks);
     const fragment = document.createDocumentFragment();
     board.forEach((text, index) => {
-      fragment.append(makeTile(text, marks[index], completed.has(index), enabled, () => sendAction('board:toggle', { index })));
+      // Only unchecked tiles can be picked, and only on my turn.
+      fragment.append(makeTile(text, marks[index], completed.has(index), enabled && !marks[index], () => sendAction('board:toggle', { index })));
     });
     element.replaceChildren(fragment);
   };
@@ -124,10 +134,11 @@
     const leaders = document.createDocumentFragment();
     const members = document.createDocumentFragment();
     const medals = ['🥇','🥈','🥉'];
+    const order = state.turnOrder?.length ? state.turnOrder : [];
     players.forEach((player, index) => {
       const row = document.createElement('button');
       row.type = 'button';
-      row.className = `leader-row${player.id === state.self.id ? ' self' : ''}`;
+      row.className = `leader-row${player.id === state.self.id ? ' self' : ''}${player.id === state.turnId ? ' turn' : ''}`;
       row.title = `${player.name}님의 빙고판 보기`;
       const rank = document.createElement('span');
       rank.className = 'rank'; rank.textContent = medals[index] || String(index + 1);
@@ -137,7 +148,7 @@
       const label = document.createElement('span');
       label.className = 'leader-name';
       const labelName = document.createElement('strong'); labelName.textContent = `${player.name}${player.id === state.self.id ? ' (나)' : ''}`;
-      const desc = document.createElement('small'); desc.textContent = `${player.isHost ? '👑 방장 · ' : ''}${player.connected ? '온라인' : '오프라인'}`;
+      const desc = document.createElement('small'); desc.textContent = `${player.id === state.turnId ? '🎯 지금 차례 · ' : ''}${player.isHost ? '👑 방장 · ' : ''}${player.connected ? '온라인' : '오프라인'}`;
       label.append(labelName, desc);
       const stats = document.createElement('span'); stats.className = 'leader-stats';
       const bold = document.createElement('strong'); bold.textContent = `${player.lines} 빙고`;
@@ -146,10 +157,15 @@
       row.append(rank, avatar, label, stats);
       row.addEventListener('click', () => openModal(player.id));
       leaders.append(row);
+    });
+    // Members are listed in turn order (= order of joining) while a game is on.
+    const byOrder = order.length ? order.map(id => players.find(p => p.id === id)).filter(Boolean) : players;
+    byOrder.forEach((player, index) => {
       const member = document.createElement('span');
-      member.className = `member${!player.connected ? ' offline' : ''}`;
+      member.className = `member${!player.connected ? ' offline' : ''}${player.id === state.turnId ? ' turn' : ''}`;
       const dot = document.createElement('span'); dot.className = 'online-dot';
-      member.append(dot, document.createTextNode(`${player.name}${player.isHost ? ' 👑' : ''}`));
+      const prefix = order.length ? `${index + 1}. ` : '';
+      member.append(dot, document.createTextNode(`${prefix}${player.name}${player.isHost ? ' 👑' : ''}${player.id === state.turnId ? ' 🎯' : ''}`));
       members.append(member);
     });
     $('leaderboard').replaceChildren(leaders);
@@ -169,20 +185,37 @@
     $('myName').textContent = me.name;
     $('myLines').textContent = me.lines;
     $('myChecked').textContent = `${me.checked} / 25 체크`;
+    const myTurn = playing && state.turnId === state.self.id;
+    const last = state.lastCall;
+    const lastText = last ? ` 방금 ${last.name}님이 “${last.phrase}” 선택 (${last.n}/25)` : '';
     const notice = $('notice');
     notice.classList.toggle('winner', finished);
+    notice.classList.toggle('myturn', myTurn);
     notice.textContent = waiting
-      ? `${isHost ? '동료를 초대하고 시작 버튼을 눌러주세요.' : '방장이 게임을 시작하길 기다려주세요.'} 현재 ${state.players.length}명 참가 중!`
-      : playing ? '⚡ 진행 중! 경험한 일을 체크하고 먼저 3빙고를 완성하세요.'
+      ? `${isHost ? '동료를 초대하고 시작 버튼을 눌러주세요.' : '방장이 게임을 시작하길 기다려주세요.'} 현재 ${state.players.length}명 참가 중! 들어온 순서대로 차례가 돌아가요.`
+      : myTurn ? `🎯 내 차례! 빙고판에서 상황 하나를 골라주세요. 고른 상황은 모두의 판에 체크돼요.${lastText}`
+      : playing ? `⏳ ${state.turnName || '다음 참가자'}님 차례예요.${lastText}`
+      : state.endedByHost ? '🛑 방장이 게임을 종료했어요. 방장이 초기화하면 새 라운드를 시작할 수 있어요.'
       : `🎉 ${state.winnerName}님이 먼저 3빙고 완성! 축하합니다!`;
-    fillBoard($('board'), state.self.board, state.self.marks, playing);
+    fillBoard($('board'), state.self.board, state.self.marks, myTurn);
+    $('board').classList.toggle('waiting-turn', playing && !myTurn);
     $('hostActions').classList.toggle('hidden', !isHost);
     $('startGame').classList.toggle('hidden', !waiting);
     $('startGame').disabled = state.players.filter(p => p.connected).length < 2;
-    $('resetGame').classList.toggle('hidden', !finished);
+    $('skipTurn').classList.toggle('hidden', !playing);
+    $('endGame').classList.toggle('hidden', !playing);
+    $('resetGame').classList.toggle('hidden', waiting);
+    $('resetGame').textContent = playing ? '🔄 게임 초기화' : '🔄 초기화하고 새 라운드 준비';
+    if ((state.calledCount || 0) > lastCalled && last) {
+      toast(myTurn ? `📣 ${last.name}님: “${last.phrase}” → 이제 내 차례예요!` : `📣 ${last.name}님: “${last.phrase}”`);
+    } else if (myTurn && state.calledCount === 0 && lastCalled === 0 && !render.announcedStart) {
+      toast('🎯 첫 번째 차례예요! 상황 하나를 골라주세요.');
+    }
+    render.announcedStart = playing;
+    lastCalled = state.calledCount || 0;
     renderPlayers(state.players);
     if (selectedOpponent) showOpponent(selectedOpponent);
-    if (finished && lastWinner !== state.winnerId) toast(`🏆 ${state.winnerName}님이 승리했습니다!`);
+    if (finished && state.winnerId && lastWinner !== state.winnerId) toast(`🏆 ${state.winnerName}님이 승리했습니다!`);
     lastWinner = finished ? state.winnerId : null;
   };
   const showOpponent = id => {
