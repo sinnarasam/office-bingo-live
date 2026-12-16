@@ -12,3 +12,39 @@
 .host-row .button{flex:1}
 .host-row:not(:has(.button:not(.hidden))){display:none}
 .host-note{margin:0;font-size:11px;color:#9a95ab;text-align:center}
+
+/* game feel: sound buttons, bingo piece, stamp, line flash, confetti */
+.top-right{display:flex;align-items:center;gap:10px}
+.sound-ctrl{display:flex;gap:6px}
+.sound-btn{border:1px solid #e4defb;background:#fff;color:#5b4fa8;border-radius:24px;padding:8px 12px;font-size:12px;font-weight:800;cursor:pointer;transition:transform .15s,background .15s}
+.sound-btn:hover{background:#f3f0ff;transform:translateY(-1px)}
+.sound-btn.off{color:#b3adc6;background:#f6f5fa;text-decoration:line-through}
+.board-stage{position:relative}
+.bingo-piece{position:absolute;left:0;top:0;width:0;height:0;z-index:3;pointer-events:none;will-change:transform}
+.bingo-piece.hidden{display:none}
+.piece-body{position:absolute;left:-19px;top:-30px;width:38px;height:38px;border-radius:50% 50% 50% 50%/45% 45% 55% 55%;display:grid;place-items:center;color:#fff;font-weight:900;font-size:16px;background:radial-gradient(circle at 35% 30%,#ffe08a,#ff9f1a 60%,#d96a00);box-shadow:0 3px 0 #b55600,0 6px 14px #0003;border:2px solid #fff;animation:piece-bob 1.6s ease-in-out infinite}
+.piece-body b{text-shadow:0 1px 2px #0005}
+.bingo-piece[data-color="1"] .piece-body{background:radial-gradient(circle at 35% 30%,#b9a9ff,#7a64e8 60%,#4e3bb8);box-shadow:0 3px 0 #3d2d99,0 6px 14px #0003}
+.bingo-piece[data-color="2"] .piece-body{background:radial-gradient(circle at 35% 30%,#9ff2d8,#2fbf97 60%,#16866b);box-shadow:0 3px 0 #0f6b55,0 6px 14px #0003}
+.bingo-piece[data-color="3"] .piece-body{background:radial-gradient(circle at 35% 30%,#ffb3c7,#ff5f8a 60%,#c8325b);box-shadow:0 3px 0 #a3233f,0 6px 14px #0003}
+.piece-shadow{position:absolute;left:-14px;top:10px;width:28px;height:8px;border-radius:50%;background:#1d183a33;filter:blur(1px)}
+.bingo-piece.landed .piece-body{animation:piece-land .45s ease-out,piece-bob 1.6s ease-in-out .45s infinite}
+.bingo-piece.landed:after{content:'';position:absolute;left:-30px;top:-20px;width:60px;height:60px;border-radius:50%;border:3px solid #ffcf4a;animation:piece-ring .6s ease-out forwards}
+@keyframes piece-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes piece-land{0%{transform:scale(1.25,.75)}45%{transform:scale(.9,1.12) translateY(-6px)}100%{transform:scale(1)}}
+@keyframes piece-ring{from{transform:scale(.4);opacity:1}to{transform:scale(1.5);opacity:0}}
+.bingo-tile{transition:transform .12s}
+.bingo-board.my-turn .bingo-tile:not(:disabled):hover{transform:translateY(-3px) scale(1.03);box-shadow:0 6px 14px #6b58d433}
+.bingo-tile.pressed{transform:scale(.9)}
+.bingo-board.my-turn{animation:turn-glow 1.8s ease-in-out infinite;border-radius:14px}
+@keyframes turn-glow{0%,100%{box-shadow:0 0 0 0 #40c99c00}50%{box-shadow:0 0 0 6px #40c99c40}}
+.bingo-tile.just-marked{animation:stamp-in .5s cubic-bezier(.2,1.6,.4,1) var(--land-delay,0ms) backwards}
+@keyframes stamp-in{0%{background:#f9f8fd;color:#59556e;border-color:#e5e3ef;transform:scale(1)}40%{transform:scale(.82)}70%{transform:scale(1.12)}100%{transform:scale(1)}}
+.bingo-tile.line-flash{animation:line-flash 1.2s ease-out calc(var(--land-delay,0ms) + 150ms) backwards}
+.bingo-tile.just-marked.line-flash{animation:stamp-in .5s cubic-bezier(.2,1.6,.4,1) var(--land-delay,0ms) backwards,line-flash 1.2s ease-out calc(var(--land-delay,0ms) + 300ms) backwards}
+@keyframes line-flash{0%{box-shadow:0 0 0 0 #ffcf4aff;transform:scale(1)}30%{box-shadow:0 0 0 6px #ffcf4acc;transform:scale(1.08)}100%{box-shadow:0 0 0 14px #ffcf4a00;transform:scale(1)}}
+.confetti-layer{position:fixed;inset:0;z-index:7;pointer-events:none;overflow:hidden}
+.confetti-layer i{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;animation-name:confetti-fall;animation-timing-function:cubic-bezier(.3,.6,.6,1);animation-fill-mode:forwards}
+@keyframes confetti-fall{to{transform:translate(var(--dx),105vh) rotate(var(--rot))}}
+@media(max-width:700px){.sound-btn span{display:none}.sound-btn{padding:7px 9px}.top-right{gap:6px}.piece-body{width:30px;height:30px;left:-15px;top:-24px;font-size:13px}.piece-shadow{left:-11px;top:7px;width:22px}}
+@media(prefers-reduced-motion:reduce){.piece-body,.bingo-board.my-turn{animation:none}}

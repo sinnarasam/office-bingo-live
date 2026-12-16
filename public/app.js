@@ -11,6 +11,11 @@
   let lastCalled = 0;
   let selectedOpponent = null;
   let toastTimer = null;
+  const fx = window.BingoFX || { play() {}, confetti() {}, setScene() {}, toggleSfx() {}, toggleBgm() {}, sfxOn: false, bgmOn: false };
+  // Previous-render values, used to fire sounds/animations only on changes.
+  let prev = null;
+  let pieceAt = null;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const storageKey = code => `office-bingo:session:${code}`;
   const getSavedSession = code => {
     try { return JSON.parse(localStorage.getItem(storageKey(code)) || 'null'); }
@@ -41,6 +46,20 @@
     $('createRoom').disabled = busy;
     $('joinRoom').disabled = busy;
   };
+  const syncSoundButtons = () => {
+    $('sfxToggle').setAttribute('aria-pressed', String(fx.sfxOn));
+    $('sfxToggle').classList.toggle('off', !fx.sfxOn);
+    $('sfxToggle').title = fx.sfxOn ? '효과음 끄기' : '효과음 켜기';
+    $('bgmToggle').setAttribute('aria-pressed', String(fx.bgmOn));
+    $('bgmToggle').classList.toggle('off', !fx.bgmOn);
+    $('bgmToggle').title = fx.bgmOn ? '배경음 끄기' : '배경음 켜기';
+  };
+  $('sfxToggle').addEventListener('click', () => { fx.toggleSfx(); syncSoundButtons(); });
+  $('bgmToggle').addEventListener('click', () => {
+    fx.toggleBgm(); syncSoundButtons();
+    toast(fx.bgmOn ? (currentCode ? '🎵 배경음을 켰어요.' : '🎵 배경음을 켰어요. 게임방에 들어가면 흘러나와요.') : '🔇 배경음을 껐어요.');
+  });
+  syncSoundButtons();
   const join = async create => {
     if (waitingForReply) return;
     const name = nameInput.value.trim();
@@ -103,6 +122,9 @@
     $('game').classList.add('hidden');
     $('welcome').classList.remove('hidden');
     $('roomCode').value = '';
+    fx.setScene(false);
+    prev = null;
+    hidePiece();
     closeModal();
   });
   const lines = [];
@@ -110,25 +132,101 @@
   for (let c = 0; c < 5; c++) lines.push(Array.from({ length: 5 }, (_, r) => r * 5 + c));
   lines.push([0,6,12,18,24], [4,8,12,16,20]);
   const completedIndices = marks => new Set(lines.filter(line => line.every(index => marks[index])).flat());
-  const makeTile = (text, marked, completed, enabled, onClick) => {
+  const makeTile = (text, marked, completed, enabled, onClick, extra = '') => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `bingo-tile${marked ? ' checked' : ''}${completed && marked ? ' completed' : ''}`;
+    button.className = `bingo-tile${marked ? ' checked' : ''}${completed && marked ? ' completed' : ''}${extra}`;
     button.textContent = text;
     button.disabled = !enabled;
     button.setAttribute('aria-pressed', String(marked));
     if (enabled) button.addEventListener('click', onClick);
     return button;
   };
-  const fillBoard = (element, board, marks, enabled) => {
+  // effects: { justIdx, flashSet, delay } — only for my own board.
+  const fillBoard = (element, board, marks, enabled, effects = {}) => {
     const completed = completedIndices(marks);
     const fragment = document.createDocumentFragment();
     board.forEach((text, index) => {
       // Only unchecked tiles can be picked, and only on my turn.
-      fragment.append(makeTile(text, marks[index], completed.has(index), enabled && !marks[index], () => sendAction('board:toggle', { index })));
+      let extra = '';
+      if (effects.justIdx === index) extra += ' just-marked';
+      if (effects.flashSet?.has(index)) extra += ' line-flash';
+      const tile = makeTile(text, marks[index], completed.has(index), enabled && !marks[index], () => pickTile(tile, index), extra);
+      if (extra) tile.style.setProperty('--land-delay', `${effects.delay || 0}ms`);
+      fragment.append(tile);
     });
     element.replaceChildren(fragment);
+    return completed;
   };
+  const pickTile = (tile, index) => {
+    fx.play('click');
+    tile.classList.add('pressed');
+    $('board').classList.add('picking');
+    sendAction('board:toggle', { index }).finally(() => $('board').classList.remove('picking'));
+  };
+
+  // ---- Bingo piece (빙고말): hops across my board to the tile just called ----
+  const piece = $('bingoPiece');
+  const tileCenter = index => {
+    const tile = $('board').children[index];
+    if (!tile) return null;
+    const stage = $('boardStage').getBoundingClientRect();
+    const r = tile.getBoundingClientRect();
+    // Rest in the tile's bottom-right corner so the situation text stays readable.
+    return { x: r.left - stage.left + r.width - Math.min(18, r.width * 0.22), y: r.top - stage.top + r.height - 4 };
+  };
+  const placePiece = index => {
+    const c = tileCenter(index);
+    if (c) piece.style.transform = `translate(${c.x}px, ${c.y}px)`;
+  };
+  function hidePiece() {
+    piece.getAnimations().forEach(a => a.cancel());
+    piece.classList.add('hidden');
+    pieceAt = null;
+  }
+  const hopCount = (from, to) => {
+    if (from === null) return 1;
+    const d = Math.max(Math.abs((from % 5) - (to % 5)), Math.abs(Math.floor(from / 5) - Math.floor(to / 5)));
+    return Math.max(1, Math.min(3, Math.ceil(d / 2)));
+  };
+  const HOP_MS = 330;
+  const flightTime = (from, to) => reducedMotion ? 120 : (from === null ? 520 : hopCount(from, to) * HOP_MS);
+  const movePiece = (to, label, colorIdx) => {
+    const end = tileCenter(to);
+    if (!end) return;
+    $('pieceLabel').textContent = label;
+    piece.dataset.color = String(colorIdx % 4);
+    const wasHidden = piece.classList.contains('hidden');
+    piece.classList.remove('hidden');
+    piece.getAnimations().forEach(a => a.cancel());
+    const from = wasHidden ? null : pieceAt;
+    const start = from === null ? { x: end.x, y: -70 } : tileCenter(from);
+    const hops = hopCount(from, to);
+    const duration = flightTime(from, to);
+    const frames = [];
+    const steps = 10;
+    for (let h = 0; h < hops; h++) {
+      const a = { x: start.x + (end.x - start.x) * h / hops, y: start.y + (end.y - start.y) * h / hops };
+      const b = { x: start.x + (end.x - start.x) * (h + 1) / hops, y: start.y + (end.y - start.y) * (h + 1) / hops };
+      const seg = Math.hypot(b.x - a.x, b.y - a.y);
+      const height = from === null ? 0 : 34 + seg * 0.35;
+      for (let i = h === 0 ? 0 : 1; i <= steps; i++) {
+        const t = i / steps;
+        const x = a.x + (b.x - a.x) * t;
+        const y = a.y + (b.y - a.y) * t - height * 4 * t * (1 - t);
+        const squash = i === steps ? 'scale(1.18, .82)' : i === 0 && h > 0 ? 'scale(1.12, .88)' : 'scale(1)';
+        // The flight uses the first 92% of the animation; the rest settles the squash.
+        frames.push({ transform: `translate(${x}px, ${y}px) ${squash}`, offset: Math.min(0.92, 0.92 * (h + t) / hops) });
+      }
+    }
+    frames.push({ transform: `translate(${end.x}px, ${end.y}px) scale(1)`, offset: 1 });
+    pieceAt = to;
+    piece.style.transform = `translate(${end.x}px, ${end.y}px)`;
+    piece.animate(frames, { duration: duration + 120, easing: 'linear' });
+    if (!reducedMotion) for (let h = 0; h < hops; h++) setTimeout(() => fx.play('hop'), h * HOP_MS);
+    setTimeout(() => { fx.play('stamp'); piece.classList.remove('landed'); void piece.offsetWidth; piece.classList.add('landed'); }, duration);
+  };
+  window.addEventListener('resize', () => { if (pieceAt !== null && !piece.classList.contains('hidden')) placePiece(pieceAt); });
   const renderPlayers = players => {
     $('playerCount').textContent = `${players.length}명`;
     const leaders = document.createDocumentFragment();
@@ -197,8 +295,41 @@
       : playing ? `⏳ ${state.turnName || '다음 참가자'}님 차례예요.${lastText}`
       : state.endedByHost ? '🛑 방장이 게임을 종료했어요. 방장이 초기화하면 새 라운드를 시작할 수 있어요.'
       : `🎉 ${state.winnerName}님이 먼저 3빙고 완성! 축하합니다!`;
-    fillBoard($('board'), state.self.board, state.self.marks, myTurn);
+    // ---- game-feel effects (sounds, piece, stamp, line flash) ----
+    fx.setScene(true);
+    const first = prev === null;
+    const newCall = !first && (state.calledCount || 0) > prev.called && last;
+    const justIdx = newCall ? state.self.board.indexOf(last.phrase) : -1;
+    const delay = justIdx >= 0 ? flightTime(piece.classList.contains('hidden') ? null : pieceAt, justIdx) : 0;
+    const nowCompleted = completedIndices(state.self.marks);
+    const flashSet = first ? null : new Set([...nowCompleted].filter(i => !prev.completed.has(i)));
+    fillBoard($('board'), state.self.board, state.self.marks, myTurn, { justIdx, flashSet, delay });
     $('board').classList.toggle('waiting-turn', playing && !myTurn);
+    $('board').classList.toggle('my-turn', myTurn);
+    if (justIdx >= 0) {
+      const pickerIndex = state.players.findIndex(p => p.name === last.name);
+      try { movePiece(justIdx, [...last.name][0] || '★', Math.max(0, pickerIndex)); }
+      catch { placePiece(justIdx); fx.play('stamp'); } // effects must never block the game
+    } else if (first && last && (state.calledCount || 0) > 0) {
+      // Joined/refreshed mid-game: show the piece resting on the last call without animation.
+      const idx = state.self.board.indexOf(last.phrase);
+      if (idx >= 0) { $('pieceLabel').textContent = [...last.name][0] || '★'; piece.classList.remove('hidden'); pieceAt = idx; placePiece(idx); }
+    }
+    if ((state.calledCount || 0) === 0 && !piece.classList.contains('hidden')) hidePiece();
+    if (!first) {
+      if (prev.status === 'waiting' && playing) fx.play('start');
+      if (flashSet?.size && me.lines > prev.lines) setTimeout(() => fx.play('line'), delay + 120);
+      if (myTurn && !prev.myTurn && !finished) setTimeout(() => fx.play('myTurn'), delay + (newCall ? 380 : 0));
+      if (finished && prev.status !== 'finished') {
+        const iWon = (state.winnerIds || [state.winnerId]).includes(state.self.id);
+        setTimeout(() => {
+          if (state.endedByHost) fx.play('lose');
+          else if (iWon) { fx.play('win'); fx.confetti(140); }
+          else { fx.play('lose'); fx.confetti(50); }
+        }, delay + 500);
+      }
+    }
+    prev = { called: state.calledCount || 0, status: state.status, lines: me.lines, myTurn, completed: nowCompleted };
     $('hostActions').classList.toggle('hidden', !isHost);
     $('startGame').classList.toggle('hidden', !waiting);
     $('startGame').disabled = state.players.filter(p => p.connected).length < 2;
