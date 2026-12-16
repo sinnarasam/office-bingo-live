@@ -4,7 +4,10 @@
 
 ## 배포 지침 (Render 무료)
 
-- 저장소: GitHub `sinnarasam/office-bingo-live` (비공개). `main`에 푸시하면 Render가 자동 재배포합니다.
+- 주소: https://office-bingo-live.onrender.com · 진행자 화면 `/screen?room=코드`
+- 저장소: GitHub `sinnarasam/office-bingo-live` (현재 공개, GitHub Pages 켜짐). **푸시해도 Render가 자동 재배포하지 않습니다** → Render 대시보드 → office-bingo-live → **Manual Deploy → Deploy latest commit**.
+- 반영 확인: `curl -s "https://office-bingo-live.onrender.com/static/app.js?v=$RANDOM" | grep -c <새 식별자>`
+- 작업 지침·작업 내역: 저장소 바깥 `..\_빙고게임_지침\` (고치기 전에 먼저 읽기)
 - 호스팅: Render 무료 웹 서비스, Docker(`render.yaml`), 지역 싱가포르, 헬스체크 `/health`.
 - Vercel을 쓰지 않는 이유: WebSocket 서버와 메모리 상태가 필요해서 서버리스(Vercel)에서는 동작하지 않습니다.
 - 무료 플랜 특성: 15분간 접속이 없으면 잠들고, 다음 접속 때 깨어나는 데 약 1분 걸립니다. 잠들면 게임방이 모두 사라집니다. **수업 1~2분 전에 주소를 한 번 열어 깨워 두세요.**
@@ -41,7 +44,10 @@ uvicorn server:app --host 0.0.0.0 --port 3000
 - 서로 다른 카드 배치, 3빙고 승리 처리, 실시간 순위표, 다른 참가자의 카드 열람
 - 새로고침/재연결 시 브라우저에 저장된 개인 토큰으로 재입장
 - 모바일/PC 반응형 한국어 화면
-- 카드 토글 및 시작/리셋 등 서버에서 상태와 권한 확인
+- 칸 선택·시작·종료·초기화·설정 등 서버에서 상태와 권한 확인
+- 입장 순서 차례제, 고른 사람 이름 도장, 차례 제한 시간과 시간 초과 자동 선택(서버 시계)
+- 리치(우승 직전) 칸·상대 우승 칸 표시, 이모지 리액션, 게임 종료 결과 팝업
+- 프로젝터용 진행자 화면(관전 전용 연결)
 
 ## 운영 시 유의사항
 
@@ -56,6 +62,8 @@ uvicorn server:app --host 0.0.0.0 --port 3000
 - `server.py` : HTTP + WebSocket 게임 서버
 - `public/index.html` : 화면
 - `public/style.css` : 반응형 스타일
-- `public/app.js` : 클라이언트 로직
+- `public/app.js` : 클라이언트 로직(차례·도장·리치·타이머·리액션·결과 팝업)
+- `public/fx.js` : 효과음·배경음·꽃가루
+- `public/screen.html` · `screen.js` · `screen.css` : 진행자(프로젝터) 화면
 - `public/realtime.js` : 표준 WebSocket 래퍼
-- `tests/test_multiplayer.py` : 다중 참가자/순위/우승/접속 테스트
+- `tests/test_multiplayer.py` : 다중 참가자·차례·방장·타이머·리액션·진행자 화면 테스트(4개)
